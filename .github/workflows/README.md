@@ -343,3 +343,21 @@ supported, since nix only gets this repo's `GITHUB_TOKEN`.
 | --- | --- | --- |
 | `timeout-minutes` | `120` | Bump job ceiling, covering the CI wait |
 | `CASCADE_APP_PRIVATE_KEY` (secret) | none | App private key |
+
+## Setting up a new repository
+
+To merge Dependabot PRs with the App token, a repository needs the App's
+client ID as the `VENDOR_HASH_APP_CLIENT_ID` Actions variable and its
+private key as the `VENDOR_HASH_APP_PRIVATE_KEY` Actions secret. noamsto
+is a personal account with no account-wide secrets, so set them per
+repository:
+
+```sh
+scripts/set-bot-app-credentials.sh --client-id <id> --key-file <path.pem> [--dry-run] (--all | <repo>...)
+```
+
+`--all` covers every non-archived, non-fork repository that has a
+`dependabot-auto-merge.yml` caller; `--dry-run` sets nothing. The script cannot
+check that the App is installed on the repository: install it at
+<https://github.com/settings/installations>, then use the App-token caller
+shown under `dependabot-auto-merge`.
