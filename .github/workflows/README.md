@@ -39,8 +39,8 @@ token. The job inherits the caller's permissions: grant `contents: write` and
 The App token requests contents and pull-requests. For github-actions bumps,
 which edit workflow files, it also requests `workflows`, so the App must hold
 the `workflows` permission to merge them. Without it only those bumps fail to
-auto-merge: their token step fails and the run log names the missing
-permission.
+auto-merge: their token step fails with GitHub's refusal to grant the
+requested permissions.
 
 With `GITHUB_TOKEN`:
 
