@@ -36,9 +36,11 @@ declare `permissions:`; without it the job runs with the repository's default
 token. The job inherits the caller's permissions: grant `contents: write` and
 `pull-requests: write` with `GITHUB_TOKEN`, but only `contents: read` and
 `pull-requests: read` with an App token, since the merge uses the App.
-The App token requests only contents and pull-requests. github-actions bumps
-edit workflow files, which an App can merge only if it holds `workflows`
-permission; confirm that before relying on this for them.
+The App token requests contents and pull-requests. For github-actions bumps,
+which edit workflow files, it also requests `workflows`, so the App must hold
+the `workflows` permission to merge them. Without it only those bumps fail to
+auto-merge: their token step fails and the run log names the missing
+permission.
 
 With `GITHUB_TOKEN`:
 
