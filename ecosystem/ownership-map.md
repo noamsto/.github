@@ -437,15 +437,15 @@ Contracts (schema files, golden fixtures, documents; none changes runtime behavi
 3. tmux-remux snapshot manifest: move `Manifest` out of `internal/` (or add `pkg/manifest`), add a `version` field policy and a golden `list --json` fixture. Size trivial. Owner tmux-remux. Closes O6 on the producer side. Status: done (noamsto/tmux-remux#218): `pkg/manifest` and a golden `list --json` fixture.
 4. tmux option contract document: `@crew_*`, `@remux_relaunch*`, `@bridge_*`, `@pr_*` names, who writes and who reads. Size trivial. Owner dispatcher for `@crew_*` and tmux-remux for the rest. Closes the naming half of O6 and row a of O12. Status: partial (noamsto/tmux-remux#221): `pkg/manifest/TMUX_OPTIONS.md` covers the bridge and relaunch options and the `@crew_*` options tmux-remux snapshots; `@pr_*` and dispatcher's `@crew_*` writers are not documented.
 5. Agent-state enum mapping table: publish houston's reconciliation as the shared reference. Size trivial. Owner hookyard (envelope side) with houston contributing the table. Closes the first step of O2. Status: open.
-6. Usage JSON schema for per-engine quota windows. Size trivial. Owner dispatcher. Prerequisite for O8. Status: open.
+6. Usage JSON schema for per-engine quota windows. Size trivial. Owner dispatcher. Prerequisite for O8. Status: done (noamsto/dispatcher#1894, engine-budget schema v1).
 
 Published packages (each needs its contract above):
 
 7. Public hookyard envelope package, exported from hookyard instead of `internal/`, plus exported engine and canonical-event constants. Size standard. Owner hookyard. Needs step 2. Prerequisite for O3, O2 and the trivial part of O10. Status: done (noamsto/hookyard#309): `pkg/envelope`.
-8. tmux-og `controlmode` as a stdlib-only module with a merged recorded-stream fixture corpus. Size standard. Owner tmux-og. Prerequisite for O1. Status: open.
+8. tmux-og `controlmode` as a stdlib-only module with a merged recorded-stream fixture corpus. Size standard. Owner tmux-og. Prerequisite for O1. Status: done (noamsto/tmux-og#1295; the controlmode/v0.1.0 tag is still to be pushed by the owner).
 9. Public tmux client package (the `tmuxc` of O7), seeded from tmux-remux `internal/tmux` with dispatcher's interface kept as the seam. Size standard. Owner tmux-remux. Prerequisite for O7. Status: done (noamsto/tmux-remux#223, #226; v0.11.0, the version houston#396 pins).
 10. Importable bus package, or an events view and cursor stream in `crew dash --json`. Size standard. Owner dispatcher. Needs step 1. Prerequisite for O5. Status: done as the events view with cursor (noamsto/dispatcher#1852), which also adds overview liveness fields and `crew init`; the importable-package alternative was not taken.
-11. forged read-model additions: review threads and comments, Actions runs and jobs, linked issues, author-scoped lists, check URLs. Size standard. Owner forged. Prerequisite for O4. Status: open.
+11. forged read-model additions: review threads and comments, Actions runs and jobs, linked issues, author-scoped lists, check URLs. Size standard. Owner forged. Prerequisite for O4. Status: done (noamsto/forged#9).
 12. Reusable workflows or a template repository for the auto-assign and dependabot files. Size trivial. Owner `noamsto/.github` (the map's home, Q1). Closes O11. Status: done (noamsto/.github#4, #8, #11: auto-assign, dependabot auto-merge, cascade bump and notify, dependabot vendor hash). Adoption in each consumer repository was not audited here.
 
 Adoption (consumers switch, then the old copies are deleted):
