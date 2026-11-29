@@ -8,8 +8,10 @@ name: Dependabot auto-merge
 # App). A fixed ceiling would break one of the two, and a caller that declares
 # none gets the repo default token.
 #
-# The App token requests only contents and pull-requests. github-actions bumps
-# edit workflow files, which an App can merge only if it holds `workflows`.
+# The App token requests contents and pull-requests, plus workflows for
+# github-actions bumps only: those edit workflow files, which GitHub refuses to
+# push without it, and requesting a permission the App lacks fails the token
+# step, so other ecosystems never ask for it.
 on:
   workflow_call:
     inputs:
@@ -51,12 +53,22 @@ jobs:
 
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app-token
-        if: inputs.app-client-id != ''
+        if: inputs.app-client-id != '' && steps.metadata.outputs.package-ecosystem != 'github_actions'
         with:
           client-id: ${{ inputs.app-client-id }}
           private-key: ${{ secrets.app-private-key }}
           permission-contents: write
           permission-pull-requests: write
+
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app-token-workflows
+        if: inputs.app-client-id != '' && steps.metadata.outputs.package-ecosystem == 'github_actions'
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
 
       - name: Enable auto-merge
         # A nix flake input is a commit pin with no version to read, so its
@@ -68,4 +80,4 @@ jobs:
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || steps.app-token-workflows.outputs.token || secrets.GITHUB_TOKEN }}
