@@ -70,7 +70,7 @@ No repository in the set ships a JSON Schema, `.proto`, `.cue` or OpenAPI file. 
 | 27  | Image carousel and D2 diagram viewer                                                                   | aeye                                                                                                                                                           | tmux-og (flake input), dispatcher (roster diagram), engine plugins                                 | CLI plus per-pane manifest files and per-engine hooks                                                                       | CLI, file schema                      | explicit | aeye:main.go@2b7d5e2d, aeye:adapters/core/manifest-extract.sh@2b7d5e2d                                                                                 |
 | 28  | Session and history mining, rule propagation                                                           | agent-smith                                                                                                                                                    | nix-config, dispatcher worker settings                                                             | extractor, analyst and applier binaries plus a Claude plugin                                                                | CLI                                   | explicit | agent-smith:cmd/extractor/main.go@dcb6f227                                                                                                             |
 | 29  | Transcript reading (Claude transcript JSONL, a format the org does not own)                            | none (houston, hookyard priors and agent-smith each read it)                                                                                                   | each for itself                                                                                    | project directory encoding replicated per reader                                                                            | file schema                           | no owner | houston:chat/claude.go@95cc422e, hookyard:cmd/priors/internal/importer/claude.go@8733d204                                                              |
-| 30  | Agent usage and quota windows                                                                          | none (dispatcher `refresh-budget.sh` and tmux-og `tmux-agent-usage-*`)                                                                                         | dispatcher dash budget panel, tmux-og status line                                                  | JSON from scripts; dispatcher calls a tmux-og script by name                                                                | CLI                                   | no owner | dispatcher:adapters/core/refresh-budget.sh@fe9bd05a, tmux-og:scripts/tmux-agent-usage-claude.sh@e260380e                                               |
+| 30  | Agent usage and quota windows                                                                          | dispatcher                                                                                                                                                     | dispatcher dash budget panel, tmux-og status line                                                  | JSON from scripts; dispatcher calls a tmux-og script by name                                                                | CLI                                   | no owner | dispatcher:adapters/core/refresh-budget.sh@fe9bd05a, tmux-og:scripts/tmux-agent-usage-claude.sh@e260380e                                               |
 | 31  | Guards and policy on tool calls (secret read, public leak, directive delivery)                         | dispatcher (scripts) with hookyard (execution)                                                                                                                 | all engines through hookyard registrations                                                         | manifest entries plus shell scripts, each with its own envelope normalizer                                                  | file schema, CLI                      | implicit | dispatcher:adapters/core/secret-read-guard.sh@fe9bd05a, dispatcher:hookyard.json@fe9bd05a                                                              |
 | 32  | Nix modules and packaging                                                                              | each repository for itself                                                                                                                                     | nix-config (7 inputs), tmux-og (4 inputs)                                                          | `homeManagerModules.default` or packages; the spelling `homeModules` also exists in one repository                          | flake input                           | explicit | dispatcher:nix/hm-module.nix@fe9bd05a, nix-config:lib/overlays.nix@547696b4                                                                            |
 | 33  | Engine adapters, plugin shapes, engine name lists and host registry                                    | none (dispatcher, aeye, tmux-og, tmux-remux and houston each ship plugin shapes; four repositories each declare engine names; three configs name remote hosts) | engines through plugin directories and marketplaces                                                | per-repository plugin manifests; about 20 engine-name declarations in 3 spellings                                           | file schema, naming convention        | no owner | dispatcher:adapters/claude-code/plugin/.claude-plugin/plugin.json@fe9bd05a, hookyard:internal/vocab/vocab.go@8733d204, houston:peer/config.go@95cc422e |
@@ -116,7 +116,7 @@ Twelve overlaps. The diagram shows which repositories carry each one.
 | O5  | Crew dashboards and bus readers | PARTIAL           | dispatcher, houston (tmux-og, aeye, hookyard refuted)           | standard                                        | bus schema                                            |
 | O6  | tmux persistence                | REFUTED           | tmux-remux, tmux-og                                             | trivial                                         | public manifest package                               |
 | O7  | tmux client wrappers            | PARTIAL           | houston, tmux-remux, dispatcher, wtc, tmux-og, aeye             | standard                                        | public tmux client package; wtc excluded by decision  |
-| O8  | Usage and quota probing         | VERIFIED          | dispatcher, tmux-og                                             | standard                                        | owner decision                                        |
+| O8  | Usage and quota probing         | VERIFIED          | dispatcher                                                      | standard                                        | decided: dispatcher                                   |
 | O9  | Transcript readers              | VERIFIED          | houston, hookyard, agent-smith                                  | standard                                        | owner decision                                        |
 | O10 | Engine lists and plugin shapes  | VERIFIED          | dispatcher, houston, tmux-og, hookyard, aeye, tmux-remux        | trivial (lists), deep (plugin generator)        | hookyard vocabulary export                            |
 | O11 | Shared CI boilerplate           | VERIFIED          | tmux-og, tmux-remux, aeye, wtc, agent-smith, prdash, dispatcher | trivial                                         | none                                                  |
@@ -435,8 +435,14 @@ Contracts (schema files, golden fixtures, documents; none changes runtime behavi
 1. Bus schema: a JSON Schema for the `events.jsonl` row and `crews/<id>/{pane,pid,meta.json}`, with a golden fixture shared with houston. Size trivial. Owner dispatcher. Closes the schema half of O5. Status: done as a frozen reference document, `dispatcher:docs/crew-bus-schema.md@f64c548f` (noamsto/dispatcher#1845), which that PR adds alone; no JSON Schema file and no shared golden fixture yet.
 2. Hook envelope and hookyard manifest schema: JSON Schema for the envelope, the `hookyard.json` manifest and the event record, with a golden fixture. Size trivial. Owner hookyard. Prerequisite for O2, O3, O10. Status: done (noamsto/hookyard#307): `schemas/*.schema.json` with golden fixtures under `schemas/testdata/`.
 3. tmux-remux snapshot manifest: move `Manifest` out of `internal/` (or add `pkg/manifest`), add a `version` field policy and a golden `list --json` fixture. Size trivial. Owner tmux-remux. Closes O6 on the producer side. Status: done (noamsto/tmux-remux#218): `pkg/manifest` and a golden `list --json` fixture.
-4. tmux option contract document: `@crew_*`, `@remux_relaunch*`, `@bridge_*`, `@pr_*` names, who writes and who reads. Size trivial. Owner dispatcher for `@crew_*` and tmux-remux for the rest. Closes the naming half of O6 and row a of O12. Status: partial (noamsto/tmux-remux#221): `pkg/manifest/TMUX_OPTIONS.md` covers the bridge and relaunch options and the `@crew_*` options tmux-remux snapshots; `@pr_*` and dispatcher's `@crew_*` writers are not documented.
-5. Agent-state enum mapping table: publish houston's reconciliation as the shared reference. Size trivial. Owner hookyard (envelope side) with houston contributing the table. Closes the first step of O2. Status: open.
+4. tmux option contract document: `@crew_*`, `@remux_relaunch*`, `@bridge_*`,
+   `@pr_*` names, who writes and who reads. Size trivial. Owner dispatcher for
+   `@crew_*` and tmux-remux for the rest. Closes the naming half of O6 and row a
+   of O12. Status: done (noamsto/dispatcher#1902, noamsto/tmux-og#1303).
+5. Agent-state enum mapping table: publish houston's reconciliation as the
+   shared reference. Size trivial. Owner hookyard (envelope side) with houston
+   contributing the table. Closes the first step of O2. Status: done
+   (noamsto/hookyard#311).
 6. Usage JSON schema for per-engine quota windows. Size trivial. Owner dispatcher. Prerequisite for O8. Status: done (noamsto/dispatcher#1894, engine-budget schema v1).
 
 Published packages (each needs its contract above):
@@ -450,16 +456,33 @@ Published packages (each needs its contract above):
 
 Adoption (consumers switch, then the old copies are deleted):
 
-13. Retire the tmux-remux and tmux-og Codex installers and the tmux-og and aeye Cursor scripts in favour of hookyard manifests, with a legacy marker migration and a trust note. Size trivial per repository. Owners tmux-remux, tmux-og, aeye. Needs steps 2 and 7. Closes most of O3. Status: open.
+13. Retire the tmux-remux and tmux-og Codex installers and the tmux-og and aeye
+   Cursor scripts in favour of hookyard manifests, with a legacy marker
+   migration and a trust note. Size trivial per repository. Owners tmux-remux,
+   tmux-og, aeye. Needs steps 2 and 7. Closes most of O3. Status: partial (done
+   for aeye, noamsto/aeye#426, and tmux-remux, noamsto/tmux-remux#229; tmux-og
+   in progress, noamsto/tmux-og#1316).
 14. Houston consumes the hookyard envelope package and drops its hand-mapped event table. Size standard. Owner houston. Needs step 7. Closes the houston side of O2 and O3. Status: done (noamsto/houston#391).
 15. tmux-og replaces its hand-copied manifest struct with the public package and adds the contract test. Size trivial. Owner tmux-og. Needs step 3. Closes O6. Status: done (noamsto/tmux-og#1283).
 16. tmux-remux owns a `stamp` verb and the tmux-og scripts call it. Size standard. Owner tmux-remux. Needs step 4. Closes row a of O12. Status: open.
-17. Houston imports `controlmode` for its parser and client. Size standard; deep if it later mirrors remote hosts. Owner tmux-og (module) with houston as consumer. Needs step 8. Closes O1. Status: open.
+17. Houston imports `controlmode` for its parser and client. Size standard; deep
+   if it later mirrors remote hosts. Owner tmux-og (module) with houston as
+   consumer. Needs step 8. Closes O1. Status: done (noamsto/houston#408; module
+   tagged `controlmode/v0.1.0` in tmux-og).
 18. Houston, then tmux-remux, adopt the public tmux client package. Size standard. Owner tmux-remux. Needs step 9. Closes O7 (tmux-og adoption may lag and is optional). Status: done. Houston (noamsto/houston#396) and tmux-remux itself (#223) are on `pkg/tmux`. wtc stays on raw exec by decision (2026-11-29): it makes three short tmux calls plus a popup re-exec, the shared client returns none of the custom window option it reads and cannot carry a `syscall.Exec`, and adopting it would add `vendorHash` churn and update cascades for no gain.
 19. Houston drops `crewfeed`, the direct pane and pid reads and its crew-directory listing and creation in favour of the versioned stream and a crew-creating CLI verb, and dash uses the shared bus package. Size standard. Owner dispatcher. Needs step 10. Closes O5. Status: partial. Houston is on the crew CLI for events, overview and `crew init` (noamsto/houston#394); dash on a shared bus package is not yet.
-20. Point the dispatcher `gh.Client` seam, `pr-watch`, tmux-og prenrich, wtc and agent-smith at forged. Size standard overall, trivial for tmux-og, wtc and agent-smith. Owner forged. Needs step 11. Closes O4 except prdash. Status: open.
+20. Point the dispatcher `gh.Client` seam, `pr-watch`, tmux-og prenrich, wtc and
+   agent-smith at forged. Size standard overall, trivial for tmux-og, wtc and
+   agent-smith. Owner forged. Needs step 11. Closes O4 except prdash. Status:
+   done (noamsto/agent-smith#118, noamsto/wtc#79, noamsto/tmux-og#1300,
+   noamsto/dispatcher#1903; plus noamsto/dispatcher#1914, where `pr-watch` wakes
+   on `forged watch`).
 21. Engine-name lint or generated constants in dispatcher, houston and tmux-og. Size trivial. Owner hookyard. Needs step 7. Closes the list half of O10. Status: open.
-22. Shared usage probe: one owner for the Claude endpoint probe with the others calling its CLI. Size standard. Owner decided by a human; dispatcher or tmux-og. Needs step 6. Closes O8. Status: open.
+22. Shared usage probe: one owner for the Claude endpoint probe with the others
+   calling its CLI. Size standard. Owner decided by a human; dispatcher or
+   tmux-og. Needs step 6. Closes O8. Status: done. Owner decided: dispatcher
+   (noamsto/dispatcher#1915: `refresh-budget` owns the Cursor probe;
+   noamsto/tmux-og#1312: tmux-og's usage display removed).
 23. Shared frame classifier and hook-reduced state package; houston and tmux-og consume hookyard's stream. Size deep. Owner decided by a human (houston, tmux-og or a new module). Needs steps 5, 7 and 14. Closes O2. Status: open.
 24. Shared Claude transcript package. Size standard. Owner decided by a human. Closes O9. Status: open.
 25. Move prdash reads to `forged/client`. Size deep. Owner forged. Needs steps 11 and 20. Closes the last of O4. Optional until forged covers prdash's surface. Status: open.
@@ -1346,7 +1369,13 @@ Still open: whether the overseer keeps a persisted cursor or memory. Recommended
 
 **Q12.** What about users who do not run Nix and use tmux-remux or aeye hook installation?
 Recommended: keep a documented `install-hook` path in tmux-remux and aeye that delegates to `hookyard install` when it is on `PATH`, and falls back to the current writers only until hookyard ships a static binary release for them.
-Why: tmux-remux and aeye target non-Nix users (O3), so deleting their installers outright strands those users, while R3 needs the allowlist to end. hookyard is a static binary used by four engines, so shipping it through GitHub releases removes the reason for the fallback. Decide whether non-Nix users are a supported audience before scheduling the deletion.
+Why: tmux-remux and aeye target non-Nix users (O3), so deleting their installers
+outright strands those users, while R3 needs the allowlist to end. hookyard is a
+static binary used by four engines, so shipping it through GitHub releases
+removes the reason for the fallback. Decide whether non-Nix users are a
+supported audience before scheduling the deletion. Answered: yes, they are
+supported; hookyard ships GitHub release binaries (noamsto/hookyard#313, first
+release v1.0.0), so non-Nix users install hooks through it.
 
 **Q13.** Does the enforcement ratchet block merges from day one?
 Recommended: yes for L2, L3 and the drift job; for the allowlist rules, block on new violations only (allowlist may shrink, not grow), and review the allowlists monthly.
@@ -1354,7 +1383,13 @@ Why: a rule that fails today and blocks everything gets disabled; a ratchet bloc
 
 **Q14.** Who owns usage-quota probing (O8), and where does the Cursor probe live?
 Recommended: dispatcher's `refresh-budget.sh` stays the owner for crew budget decisions; tmux-og's status line reads the same output instead of probing separately.
-Why: both call the same Claude usage endpoint, and dispatcher already shells out to a tmux-og script for Cursor, a cross-repo runtime dependency named only in a comment. One probe, one cache file and a documented JSON shape make both sides consumers. The alternative (tmux-og as owner) puts a gate that blocks dispatch inside a status-line repo.
+Why: both call the same Claude usage endpoint, and dispatcher already shells out
+to a tmux-og script for Cursor, a cross-repo runtime dependency named only in a
+comment. One probe, one cache file and a documented JSON shape make both sides
+consumers. The alternative (tmux-og as owner) puts a gate that blocks dispatch
+inside a status-line repo. Answered: dispatcher owns usage probing and tmux-og
+drops its usage display (step 22); the Cursor probe lives in dispatcher's
+`refresh-budget`.
 
 ## Appendix: Write-up notes
 
