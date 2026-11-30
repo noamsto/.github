@@ -476,7 +476,7 @@ Adoption (consumers switch, then the old copies are deleted):
    done (noamsto/agent-smith#118, noamsto/wtc#79, noamsto/tmux-og#1300,
    noamsto/dispatcher#1903; plus noamsto/dispatcher#1914, where `pr-watch` wakes
    on `forged watch`).
-21. Engine-name lint or generated constants in dispatcher, houston and tmux-og. Size trivial. Owner hookyard. Needs step 7. Closes the list half of O10. Status: in progress. The canonical engine id stays `claude-code` (hookyard's existing vocabulary); process names (`claude`, `cursor-agent`, `pi`/`node`) become a separate exported list in hookyard's `pkg/envelope`, which dispatcher, houston and tmux-og import or lint against.
+21. Engine-name lint or generated constants in dispatcher, houston and tmux-og. Size standard (one hookyard PR, then one PR per consumer). Owner hookyard. Needs step 7. Closes the list half of O10. Status: in progress. The canonical engine id stays `claude-code` (hookyard's existing vocabulary); process names (`claude`, `cursor-agent`, `pi`/`node`) become a separate exported list in hookyard's `pkg/envelope`, which dispatcher, houston and tmux-og import or lint against.
 22. Shared usage probe: one owner for the Claude endpoint probe with the others
    calling its CLI. Size standard. Owner decided by a human; dispatcher or
    tmux-og. Needs step 6. Closes O8. Status: done. Owner decided: dispatcher
