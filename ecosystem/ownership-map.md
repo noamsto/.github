@@ -459,9 +459,8 @@ Adoption (consumers switch, then the old copies are deleted):
 13. Retire the tmux-remux and tmux-og Codex installers and the tmux-og and aeye
    Cursor scripts in favour of hookyard manifests, with a legacy marker
    migration and a trust note. Size trivial per repository. Owners tmux-remux,
-   tmux-og, aeye. Needs steps 2 and 7. Closes most of O3. Status: partial (done
-   for aeye, noamsto/aeye#426, and tmux-remux, noamsto/tmux-remux#229; tmux-og
-   in progress, noamsto/tmux-og#1316).
+   tmux-og, aeye. Needs steps 2 and 7. Closes most of O3. Status: done
+   (noamsto/aeye#426, noamsto/tmux-remux#229, noamsto/tmux-og#1317).
 14. Houston consumes the hookyard envelope package and drops its hand-mapped event table. Size standard. Owner houston. Needs step 7. Closes the houston side of O2 and O3. Status: done (noamsto/houston#391).
 15. tmux-og replaces its hand-copied manifest struct with the public package and adds the contract test. Size trivial. Owner tmux-og. Needs step 3. Closes O6. Status: done (noamsto/tmux-og#1283).
 16. tmux-remux owns a `stamp` verb and the tmux-og scripts call it. Size standard. Owner tmux-remux. Needs step 4. Closes row a of O12. Status: open.
