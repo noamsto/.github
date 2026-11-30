@@ -469,22 +469,22 @@ Adoption (consumers switch, then the old copies are deleted):
    consumer. Needs step 8. Closes O1. Status: done (noamsto/houston#408; module
    tagged `controlmode/v0.1.0` in tmux-og).
 18. Houston, then tmux-remux, adopt the public tmux client package. Size standard. Owner tmux-remux. Needs step 9. Closes O7 (tmux-og adoption may lag and is optional). Status: done. Houston (noamsto/houston#396) and tmux-remux itself (#223) are on `pkg/tmux`. wtc stays on raw exec by decision (2026-11-29): it makes three short tmux calls plus a popup re-exec, the shared client returns none of the custom window option it reads and cannot carry a `syscall.Exec`, and adopting it would add `vendorHash` churn and update cascades for no gain.
-19. Houston drops `crewfeed`, the direct pane and pid reads and its crew-directory listing and creation in favour of the versioned stream and a crew-creating CLI verb, and dash uses the shared bus package. Size standard. Owner dispatcher. Needs step 10. Closes O5. Status: partial. Houston is on the crew CLI for events, overview and `crew init` (noamsto/houston#394); dash on a shared bus package is not yet.
+19. Houston drops `crewfeed`, the direct pane and pid reads and its crew-directory listing and creation in favour of the versioned stream and a crew-creating CLI verb, and dash uses the shared bus package. Size standard. Owner dispatcher. Needs step 10. Closes O5. Status: partial. Houston is on the crew CLI for events, overview and `crew init` (noamsto/houston#394); dash on a shared bus package is not yet. The dash half needs a design task after headless workers land.
 20. Point the dispatcher `gh.Client` seam, `pr-watch`, tmux-og prenrich, wtc and
    agent-smith at forged. Size standard overall, trivial for tmux-og, wtc and
    agent-smith. Owner forged. Needs step 11. Closes O4 except prdash. Status:
    done (noamsto/agent-smith#118, noamsto/wtc#79, noamsto/tmux-og#1300,
    noamsto/dispatcher#1903; plus noamsto/dispatcher#1914, where `pr-watch` wakes
    on `forged watch`).
-21. Engine-name lint or generated constants in dispatcher, houston and tmux-og. Size trivial. Owner hookyard. Needs step 7. Closes the list half of O10. Status: open.
+21. Engine-name lint or generated constants in dispatcher, houston and tmux-og. Size standard (one hookyard PR, then one PR per consumer). Owner hookyard. Needs step 7. Closes the list half of O10. Status: in progress. The canonical engine id stays `claude-code` (hookyard's existing vocabulary); process names (`claude`, `cursor-agent`, `pi`/`node`) become a separate exported list in hookyard's `pkg/envelope`, which dispatcher, houston and tmux-og import or lint against.
 22. Shared usage probe: one owner for the Claude endpoint probe with the others
    calling its CLI. Size standard. Owner decided by a human; dispatcher or
    tmux-og. Needs step 6. Closes O8. Status: done. Owner decided: dispatcher
    (noamsto/dispatcher#1915: `refresh-budget` owns the Cursor probe;
    noamsto/tmux-og#1312: tmux-og's usage display removed).
-23. Shared frame classifier and hook-reduced state package; houston and tmux-og consume hookyard's stream. Size deep. Owner decided by a human (houston, tmux-og or a new module). Needs steps 5, 7 and 14. Closes O2. Status: open.
-24. Shared Claude transcript package. Size standard. Owner decided by a human. Closes O9. Status: open.
-25. Move prdash reads to `forged/client`. Size deep. Owner forged. Needs steps 11 and 20. Closes the last of O4. Optional until forged covers prdash's surface. Status: open.
+23. Shared frame classifier and hook-reduced state package; houston and tmux-og consume hookyard's stream. Size deep. Owner hookyard (decided by the owner). Needs steps 5, 7 and 14. Closes O2. Status: open, deferred until headless workers land; it will be rescoped around the supervisor's `@crew_state` / `@crew_detail` pane options, as the headless-impact table already notes.
+24. Shared Claude transcript package. Size standard. Owner hookyard (decided by the owner). Closes O9. Status: open, waits for the headless P1 ports. Scope: the engines' own transcripts; it explicitly excludes the supervisor's `journal.jsonl`.
+25. Move prdash reads to `forged/client`. Size deep. Owner forged. Needs steps 11 and 20. Closes the last of O4. Status: deferred (optional until forged covers prdash's reads).
 
 The shared plugin generator from O10 is deliberately not on this list: it is deep and speculative, and nothing here depends on it.
 
