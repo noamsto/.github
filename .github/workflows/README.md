@@ -1,7 +1,8 @@
 # Reusable workflows
 
 Callers own the trigger and `permissions`; the called workflow cannot exceed
-the caller's token. Pin `@v1`.
+the caller's token. Pin `@v1`, except the `dependabot-*` workflows, which are
+pinned `@v2`.
 
 ## auto-assign
 
@@ -31,9 +32,23 @@ Enables squash auto-merge on Dependabot PRs, except semver-major bumps outside
 `nix` exemption. Any PR whose update type Dependabot reports as empty still
 auto-merges.
 
+Why not `pull_request_target`: GitHub blocks it by default for public
+repositories since 2026-12-02, so callers fail with `startup_failure`.
+Dependabot-actor `pull_request` runs get a read-only token and only Dependabot
+secrets, but the App key is an Actions secret. A `workflow_run` run executes
+the default-branch caller with the Actions secrets and the permissions its
+`permissions:` ask for, even when Dependabot triggered the ci run. So there
+are two paths:
+
+- GITHUB_TOKEN callers trigger on `pull_request`.
+- App-token callers trigger on `workflow_run` of their ci workflow.
+
+`pull_request_target` still works for the first path in repositories where
+GitHub allows it, but new callers should not use it.
+
 This workflow sets no token ceiling of its own, so the caller must always
 declare `permissions:`; without it the job runs with the repository's default
-token. The job inherits the caller's permissions: grant `contents: write` and
+token. The jobs inherit the caller's permissions: grant `contents: write` and
 `pull-requests: write` with `GITHUB_TOKEN`, but only `contents: read` and
 `pull-requests: read` with an App token, since the merge uses the App.
 The App token requests contents and pull-requests. For github-actions bumps,
@@ -55,17 +70,20 @@ permissions:
 
 jobs:
   auto-merge:
-    uses: noamsto/.github/.github/workflows/dependabot-auto-merge.yml@v1
+    uses: noamsto/.github/.github/workflows/dependabot-auto-merge.yml@v2
 ```
 
 With a GitHub App token, so the merge push triggers CI and release workflows.
 `secrets: inherit` does not work here: the secret must be passed explicitly
-as `app-private-key`.
+as `app-private-key`. `workflows:` is the name of the caller's ci workflow.
 
 ```yaml
 name: Dependabot auto-merge
 
-on: pull_request_target
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [ci]
+    types: [completed]
 
 permissions:
   contents: read
@@ -73,12 +91,32 @@ permissions:
 
 jobs:
   auto-merge:
-    uses: noamsto/.github/.github/workflows/dependabot-auto-merge.yml@v1
+    uses: noamsto/.github/.github/workflows/dependabot-auto-merge.yml@v2
     with:
       app-client-id: ${{ vars.VENDOR_HASH_APP_CLIENT_ID }}
     secrets:
       app-private-key: ${{ secrets.VENDOR_HASH_APP_PRIVATE_KEY }}
 ```
+
+The `workflow_run` path (jobs `resolve` and `merge`) is for App-token callers;
+GITHUB_TOKEN callers use `pull_request`. An App-token caller on `pull_request`
+fails with a pointer to this form, since Dependabot runs get no Actions
+secrets. The path fires only when:
+
+- the named ci workflow completes successfully on a same-repo `dependabot/`
+  branch, so a ci with path filters that skips a PR means that PR is never
+  auto-merged by this path;
+- the PR is open, by `dependabot[bot]`, still at the commit ci ran on, and its
+  base is the default branch: PRs with another base (`target-branch`) are not
+  merged;
+- the PR's first commit is by `dependabot[bot]` with a verified signature.
+
+The ecosystem is the second `/` segment of the branch name, so the Dependabot
+branch separator must be `/` (the default). The update type is read from the
+first commit's message; any major in a grouped PR makes the whole PR major.
+The merge passes `--match-head-commit`, so it is refused if the branch moved
+after ci passed. `resolve` has no secrets; the App token is minted only in
+`merge`, which runs no PR code.
 
 | Input / secret | Default | Meaning |
 | --- | --- | --- |
@@ -94,57 +132,77 @@ fixed. This workflow builds the PR, lets `determinate-nixd fix hashes` correct
 the hashes and pushes the corrected `*.nix` files onto the Dependabot branch.
 The App push re-triggers CI; the rerun finds the hashes right and does nothing.
 
-Run it on `pull_request_target`: Dependabot-triggered `pull_request` events
-cannot read Actions secrets. The caller owns the trigger and must grant
-`contents: read`, since a called workflow cannot exceed the caller's token.
+It runs on `workflow_run` and fires only after the caller's ci workflow fails.
+`pull_request_target` is blocked by default for public repositories since
+2026-12-02, and Dependabot `pull_request` runs cannot read Actions secrets
+(the App key is one), while a `workflow_run` run reads them. The caller must
+grant `contents: read` and `pull-requests: read` (the `gate` job needs the
+latter), since a called workflow cannot exceed the caller's token.
 
 ```yaml
 name: Dependabot vendor hash
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
-    paths:
-      - go.mod
-      - go.sum
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [ci]
+    types: [completed]
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   vendor-hash:
-    uses: noamsto/.github/.github/workflows/dependabot-vendor-hash.yml@v1
+    uses: noamsto/.github/.github/workflows/dependabot-vendor-hash.yml@v2
+    with:
+      # ci-workflow: CI  # only when the ci workflow is not named `ci`
+      build-attr: .#default
     secrets:
       VENDOR_HASH_APP_PRIVATE_KEY: ${{ secrets.VENDOR_HASH_APP_PRIVATE_KEY }}
 ```
+
+`workflows:` must equal the `ci-workflow` input: on a mismatch the `gate` job
+ends with a notice and does nothing, and any other trigger fails it with an
+error, so an old `pull_request_target` caller breaks visibly.
+
+The `gate` job proceeds only for a failed ci run on a same-repo `dependabot/`
+PR opened by `dependabot[bot]`, whose head SHA is still the one ci ran on,
+whose base is the default branch, and which touches the root `go.mod` or `go.sum`
+(Go projects only). Loop breaker: it skips a run whose head commit is the
+fixer's own `build(deps): fix Nix hashes`, so a hash that never converges
+leaves the PR red for a human instead of pushing forever.
 
 Unlike `dependabot-auto-merge`, the secret here is named like the caller's, so
 `secrets: inherit` also works. The explicit form is preferred: inherit hands
 every caller secret to the called workflow (only the `push` job references
 one), and only the explicit form can map a differently named secret. Add no
-`concurrency` named `vendor-hash-<pr number>` or `vendor-hash-push-<pr
-number>`: the workflow uses those groups itself.
+`concurrency` group named `vendor-hash-<branch>` or `vendor-hash-push-<branch>`
+(the branch is the Dependabot branch): the workflow uses those groups itself
+and a caller using them would deadlock.
 
 | Input / secret | Default | Meaning |
 | --- | --- | --- |
-| `build-attr` | `.#default` | Flake attribute to build; it must fail on a stale hash |
+| `ci-workflow` | `ci` | Name of the caller's ci workflow; must equal `workflows:` |
+| `build-attr` | `.#default` | Space-separated flake attributes to build; the build must fail on a stale hash |
 | `app-client-id` | `vars.VENDOR_HASH_APP_CLIENT_ID` | App client ID, read from the caller's variables when empty |
 | `VENDOR_HASH_APP_PRIVATE_KEY` (secret) | none | App private key; required when a hash needs pushing |
 
 App setup: install a GitHub App with Contents read/write on the repo, then
 set the client ID as the `VENDOR_HASH_APP_CLIENT_ID` Actions variable and the
 private key as the `VENDOR_HASH_APP_PRIVATE_KEY` Actions secret. They must be
-Actions secrets and variables, not Dependabot ones, because
-`pull_request_target` reads the Actions set. A missing key fails the `push`
-job, and so only when a hash actually changed.
+Actions secrets and variables, not Dependabot ones, because a `workflow_run`
+run reads the Actions set. A missing key fails the `push` job, and so only
+when a hash actually changed.
 
 Trust split. The PR is untrusted: its dependency code is compiled and tested
-by the build, so the work is two jobs.
+by the build, so the work is three jobs.
 
+- `gate` has a read-only token and no secret. It only decides, from the event
+  data and API calls.
 - `build` has a read-only token and no secret (the nix action's own token is
-  blanked, and it uses no cache step). It uploads only a
-  diff of tracked `*.nix` files. If the build fails and `fix hashes` changes
-  nothing, the job fails: that is not a stale hash.
+  blanked, and it uses no cache step). It checks out the exact ci head SHA and
+  uploads only a diff of tracked `*.nix` files. If the build fails and `fix
+  hashes` changes nothing, the job fails: that is not a stale hash.
 - `push` is the only job that sees the App key, and it never runs nix or
   anything from the PR. It validates the diff before minting a token: in-place
   edits of tracked `*.nix` files only (no creates, deletes, renames, mode
@@ -156,7 +214,8 @@ by the build, so the work is two jobs.
 Residual risk: the content check cannot tell a vendor hash from another
 fixed-output hash, so a tainted build can still swap any SRI hash in a `.nix`
 file it already knows, and code on the `build` runner could write
-default-branch-scoped Actions caches with the job's runtime token. The PR's own CI and review still see the result.
+default-branch-scoped Actions caches with the job's runtime token. The PR's
+own CI and review still see the result.
 
 ## Cascade: cascade-notify and cascade-bump
 
@@ -362,4 +421,5 @@ scripts/set-bot-app-credentials.sh --client-id <id> --key-file <path.pem> [--dry
 `dependabot-auto-merge.yml` caller; `--dry-run` sets nothing. The script cannot
 check that the App is installed on the repository: install it at
 <https://github.com/settings/installations>, then use the App-token caller
-shown under `dependabot-auto-merge`.
+shown under `dependabot-auto-merge`: the `workflow_run` form, since a
+Dependabot `pull_request` run cannot read these Actions secrets.

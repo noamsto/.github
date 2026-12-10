@@ -1,0 +1,25 @@
+direction: down
+
+gh: GitHub { 
+  block: "pull_request_target blocked by default\n(public repos, since 2026-12-02)" { style.fill: "#fdd" }
+}
+
+callers: Callers (public repos) {
+  am: "7 callers: dependabot-auto-merge.yml@v1\non: pull_request_target"
+  vh: "5 callers: inline copies of vendor-hash\non: pull_request_target"
+}
+
+shared: noamsto/.github reusable workflows {
+  amw: "dependabot-auto-merge.yml\nif pull_request | pull_request_target" 
+  vhw: "dependabot-vendor-hash.yml\nbuild + push jobs, PR payload refs"
+  readme: "README.md\ndocs pull_request_target callers"
+}
+
+callers.am -> gh.block: startup_failure
+callers.vh -> gh.block: startup_failure
+callers.am -> shared.amw: uses @v1
+shared.amw -> shared.readme: documented in
+shared.vhw -> shared.readme: documented in
+
+why: "pull_request from Dependabot:\nno Actions secrets (App key unreachable)" { style.fill: "#ffe" }
+gh.block -> why: "no drop-in replacement"

@@ -4,11 +4,28 @@ name: Dependabot vendor hash
 # expression pins, so every Go bump it opens fails the `nix` check until that
 # hash is corrected. This pushes the correction onto the PR branch.
 #
-# Callers own the trigger and `permissions: contents: read`. Run it on
-# `pull_request_target`: Dependabot-triggered `pull_request` events cannot read
-# Actions secrets (the App key and client id are Actions secrets/variables, not
-# Dependabot ones). Nothing here checks out or runs code from the PR's *base*;
-# the PR head is untrusted and is only ever built in the `build` job.
+# Why workflow_run. `pull_request_target` is blocked by default for public
+# repositories since 2026-12-02, and Dependabot-actor `pull_request` runs cannot
+# read Actions secrets (the App key is one). A `workflow_run` job runs the
+# default-branch copy of the caller with the Actions secrets, so the caller
+# triggers this after its CI workflow fails on a Dependabot PR:
+#
+#   on:
+#     workflow_run: # zizmor: ignore[dangerous-triggers]
+#       workflows: [<ci name>]
+#       types: [completed]
+#   permissions:
+#     contents: read
+#     pull-requests: read
+#
+# `workflows:` must equal the `ci-workflow` input (default `ci`); on a mismatch
+# the gate ends with a notice and does nothing. Any other trigger fails the gate
+# with an error, so an old `pull_request_target` caller breaks visibly. Go
+# projects only: the gate requires root go.mod or go.sum in the PR's files.
+#
+# Loop breaker. The App's push re-runs CI. If CI still fails, the gate skips the
+# run whose head commit is the fixer's own commit, so a hash that never
+# converges leaves the PR red for a human instead of pushing forever.
 #
 # Trust split. `build` compiles and tests the bumped dependency's code, so it
 # gets a read-only token and no secret, and it blanks the nix action's own
@@ -22,19 +39,23 @@ name: Dependabot vendor hash
 # could still swap any SRI hash for one it controls. The token is scoped to
 # `contents: write` on the calling repo only, and the push is non-force.
 #
-# No cache step is used: pull_request_target caches belong to the default
-# branch. Residual risk: code running on the `build` runner holds the job's
-# runtime token and could still write default-branch-scoped Actions caches
-# without any cache step.
+# No cache step is used: workflow_run caches belong to the default branch.
+# Residual risk: code running on the `build` runner holds the job's runtime
+# token and could still write default-branch-scoped Actions caches without any
+# cache step.
 #
-# The App's own push re-triggers the caller, which then finds the hashes right
-# and ends with nothing to push. Callers must not declare a `concurrency` group
-# named `vendor-hash-<pr>` or `vendor-hash-push-<pr>`: it would deadlock.
+# Concurrency groups are `vendor-hash-<branch>` (build) and
+# `vendor-hash-push-<branch>` (push). Callers must not declare a `concurrency`
+# group with either name: it would deadlock.
 on:
   workflow_call:
     inputs:
+      ci-workflow:
+        description: Name of the caller's CI workflow; must equal the caller's `workflow_run.workflows` entry
+        type: string
+        default: ci
       build-attr:
-        description: Flake attribute to build; the build must fail on a stale hash
+        description: Space-separated flake attributes to build; the build must fail on a stale hash
         type: string
         default: .#default
       app-client-id:
@@ -54,26 +75,92 @@ defaults:
     shell: bash
 
 jobs:
-  build:
+  # No secrets here. The `if:` is a pre-filter; the script re-checks every
+  # condition from env values, and a call from any other event fails loudly.
+  gate:
     if: >-
-      (github.event_name == 'pull_request' || github.event_name == 'pull_request_target')
-      && github.event.pull_request.user.login == 'dependabot[bot]'
+      github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'dependabot/') && github.event.workflow_run.head_commit.message != 'build(deps): fix Nix hashes')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      proceed: ${{ steps.pr.outputs.proceed }}
+    steps:
+      - id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          CI_WORKFLOW: ${{ inputs.ci-workflow }}
+          BASE: ${{ github.event.repository.default_branch }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_COMMIT_MSG: ${{ github.event.workflow_run.head_commit.message }}
+        run: |
+          set -euo pipefail
+
+          skip() {
+            echo "::notice::$1"
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
+          if [ "$EVENT_NAME" != workflow_run ]; then
+            echo "::error::this workflow must be called from a workflow_run caller, not $EVENT_NAME"
+            exit 1
+          fi
+          [ "$RUN_NAME" = "$CI_WORKFLOW" ] \
+            || skip "workflow run '$RUN_NAME' is not '$CI_WORKFLOW'; the caller's workflows: filter and the ci-workflow input must agree"
+          [ "$RUN_CONCLUSION" = failure ] || skip "ci concluded $RUN_CONCLUSION; nothing to fix"
+          [ "$RUN_EVENT" = pull_request ] || skip "ci ran on $RUN_EVENT, not a pull request"
+          [ "$HEAD_REPO" = "$GH_REPO" ] || skip "head repository $HEAD_REPO is not $GH_REPO"
+          case "$HEAD_BRANCH" in
+            dependabot/*) ;;
+            *) skip "branch $HEAD_BRANCH is not a dependabot/ branch" ;;
+          esac
+          [ "$HEAD_COMMIT_MSG" != "build(deps): fix Nix hashes" ] \
+            || skip "head commit is the fixer's own; leaving the PR for a human"
+
+          # The PR must still be at the commit ci ran on, from this repo, by
+          # Dependabot: the branch name alone says nothing about the author.
+          pr=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/pulls" \
+            | jq -r --arg branch "$HEAD_BRANCH" --arg base "$BASE" \
+                --arg repo "$GH_REPO" --arg sha "$HEAD_SHA" \
+              'map(select(.state == "open" and .head.ref == $branch and .head.repo.full_name == $repo and .base.ref == $base and .head.sha == $sha and .user.login == "dependabot[bot]")) | first | .number // empty')
+          [ -n "$pr" ] || skip "No current Dependabot PR from $HEAD_BRANCH at $HEAD_SHA; nothing to do."
+
+          # Only Go bumps can stale the vendorHash.
+          files=$(gh api --paginate "repos/$GH_REPO/pulls/$pr/files" --jq '.[].filename')
+          grep -qxE 'go\.(mod|sum)' <<< "$files" \
+            || skip "PR #$pr does not touch root go.mod/go.sum; nothing to do."
+          echo "proceed=true" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: gate
+    if: needs.gate.outputs.proceed == 'true'
     runs-on: ubuntu-latest
     # Dependency code runs here; bound how long it can hold the runner.
     timeout-minutes: 30
     permissions:
       contents: read
-    # A newer push to the PR supersedes this run. The push job is protected on
-    # its own (head sha check, non-force push), so cancelling here is safe.
+    # On the job, not the workflow: runs the gate skips must not join the group
+    # and cancel a real fix. A newer push supersedes this run; the push job is
+    # protected on its own (head sha check, non-force push).
     concurrency:
-      group: vendor-hash-${{ github.event.pull_request.number }}
+      group: vendor-hash-${{ github.event.workflow_run.head_branch }}
       cancel-in-progress: true
     outputs:
       changed: ${{ steps.fix.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
 
       # The action defaults to writing the job token into nix.conf as an access
@@ -93,7 +180,9 @@ jobs:
         run: |
           set -u
 
-          if nix build "$BUILD_ATTR" --no-link --keep-going; then
+          read -r -d '' -a attrs <<< "$BUILD_ATTR" || :
+
+          if nix build "${attrs[@]}" --no-link --keep-going; then
             built=true
           else
             built=false
@@ -112,7 +201,7 @@ jobs:
 
           echo "changed=false" >> "$GITHUB_OUTPUT"
           if [ "$built" = false ]; then
-            echo "::error::the build of $BUILD_ATTR failed and fix hashes changed nothing, so this is not a stale hash"
+            echo "::error::the build of ${attrs[*]} failed and fix hashes changed nothing, so this is not a stale hash"
             exit 1
           fi
           echo "::notice::hashes already correct"
@@ -128,20 +217,17 @@ jobs:
 
   push:
     needs: build
-    if: >-
-      needs.build.outputs.changed == 'true'
-      && (github.event_name == 'pull_request' || github.event_name == 'pull_request_target')
-      && github.event.pull_request.user.login == 'dependabot[bot]'
+    if: needs.build.outputs.changed == 'true' && github.event_name == 'workflow_run'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
     concurrency:
-      group: vendor-hash-push-${{ github.event.pull_request.number }}
+      group: vendor-hash-push-${{ github.event.workflow_run.head_branch }}
       cancel-in-progress: false
     env:
-      HEAD_REF: ${{ github.event.pull_request.head.ref }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      HEAD_REF: ${{ github.event.workflow_run.head_branch }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
       # Ignore the runner's system git config (e.g. LFS filters) in every step,
       # so the committed blobs equal the validated tree.
       GIT_CONFIG_NOSYSTEM: '1'
@@ -150,7 +236,7 @@ jobs:
       # ever executed: this job runs no nix and no repository script.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.ref }}
+          ref: ${{ github.event.workflow_run.head_branch }}
           persist-credentials: false
 
       - name: Check the branch has not moved
