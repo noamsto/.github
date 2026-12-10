@@ -167,7 +167,7 @@ error, so an old `pull_request_target` caller breaks visibly.
 
 The `gate` job proceeds only for a failed ci run on a same-repo `dependabot/`
 PR opened by `dependabot[bot]`, whose head SHA is still the one ci ran on,
-whose base is the default branch, and which touches `go.mod` or `go.sum`
+whose base is the default branch, and which touches the root `go.mod` or `go.sum`
 (Go projects only). Loop breaker: it skips a run whose head commit is the
 fixer's own `build(deps): fix Nix hashes`, so a hash that never converges
 leaves the PR red for a human instead of pushing forever.

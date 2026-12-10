@@ -21,7 +21,7 @@ name: Dependabot vendor hash
 # `workflows:` must equal the `ci-workflow` input (default `ci`); on a mismatch
 # the gate ends with a notice and does nothing. Any other trigger fails the gate
 # with an error, so an old `pull_request_target` caller breaks visibly. Go
-# projects only: the gate requires go.mod or go.sum in the PR's files.
+# projects only: the gate requires root go.mod or go.sum in the PR's files.
 #
 # Loop breaker. The App's push re-runs CI. If CI still fails, the gate skips the
 # run whose head commit is the fixer's own commit, so a hash that never
@@ -136,12 +136,10 @@ jobs:
           [ -n "$pr" ] || skip "No current Dependabot PR from $HEAD_BRANCH at $HEAD_SHA; nothing to do."
 
           # Only Go bumps can stale the vendorHash.
-          if gh api --paginate "repos/$GH_REPO/pulls/$pr/files" --jq '.[].filename' \
-            | grep -qxE 'go\.(mod|sum)'; then
-            echo "proceed=true" >> "$GITHUB_OUTPUT"
-          else
-            skip "PR #$pr does not touch go.mod/go.sum; nothing to do."
-          fi
+          files=$(gh api --paginate "repos/$GH_REPO/pulls/$pr/files" --jq '.[].filename')
+          grep -qxE 'go\.(mod|sum)' <<< "$files" \
+            || skip "PR #$pr does not touch root go.mod/go.sum; nothing to do."
+          echo "proceed=true" >> "$GITHUB_OUTPUT"
 
   build:
     needs: gate
@@ -182,7 +180,7 @@ jobs:
         run: |
           set -u
 
-          read -ra attrs <<< "$BUILD_ATTR"
+          read -r -d '' -a attrs <<< "$BUILD_ATTR" || :
 
           if nix build "${attrs[@]}" --no-link --keep-going; then
             built=true
