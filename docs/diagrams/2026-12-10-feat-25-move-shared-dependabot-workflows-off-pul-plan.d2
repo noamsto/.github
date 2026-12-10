@@ -1,0 +1,27 @@
+direction: down
+
+callers: Callers {
+  am: "auto-merge callers\nGITHUB_TOKEN: on pull_request\nApp token: on workflow_run [ci]"
+  vh: "vendor-hash callers\non workflow_run [ci]\nwith ci-workflow, build-attr"
+}
+
+shared: "noamsto/.github (tag v2)" {
+  amw: "dependabot-auto-merge.yml" {
+    a: "auto-merge job\n(pull_request / legacy target)"
+    r: "resolve (NEW)\nread-only, no secrets;\nverifies PR, commit, ecosystem" { style.fill: "#dfd" }
+    m: "merge (NEW)\nApp token minted here;\ngh pr merge --auto" { style.fill: "#dfd" }
+    r -> m: eligible
+  }
+  vhw: "dependabot-vendor-hash.yml" {
+    g: "gate (NEW)\nread-only; failed ci on\nsame-repo dependabot PR" { style.fill: "#dfd" }
+    b: "build\nno token, no secrets,\nexact head_sha" { style.fill: "#ffd" }
+    p: "push\nvalidate patch, then App token;\nnon-force push" { style.fill: "#ffd" }
+    g -> b -> p
+  }
+  readme: "README.md\ncaller snippets, inputs, trust notes" { style.fill: "#ffd" }
+}
+
+callers.am -> shared.amw
+callers.vh -> shared.vhw
+shared.amw -> shared.readme
+shared.vhw -> shared.readme
