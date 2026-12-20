@@ -139,6 +139,13 @@ It runs on `workflow_run` and fires only after the caller's ci workflow fails.
 grant `contents: read` and `pull-requests: read` (the `gate` job needs the
 latter), since a called workflow cannot exceed the caller's token.
 
+Actions event policies (`repos/{owner}/{repo}/actions/policies`) are
+allow-lists: a policy covering the caller file must list `workflow_run`. One
+left over from the `pull_request_target` days, listing only that event, makes
+every run end in `startup_failure` with "Event 'workflow_run' is not allowed to
+trigger Actions workflows". The same applies to a `workflow_run`
+`dependabot-auto-merge` caller.
+
 ```yaml
 name: Dependabot vendor hash
 
